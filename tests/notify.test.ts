@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { shouldNotify, exitStatus } from '../src/main/notify'
+import { shouldNotify, exitStatus, inQuietHours } from '../src/main/notify'
 import type { Agent } from '../src/shared/types'
 
 const agent = (o: Partial<Agent> = {}): Agent => ({
@@ -44,4 +44,26 @@ describe('exitStatus', () => {
   it('user-stopped -> done even with non-zero code', () => expect(exitStatus(1, true)).toBe('done'))
   it('code 0 -> done', () => expect(exitStatus(0, false)).toBe('done'))
   it('else failed', () => expect(exitStatus(1, false)).toBe('failed'))
+})
+
+describe('notification settings', () => {
+  const off = { notifyNeedsYou: false, notifyBackgroundFail: false }
+  it('needs-you toggle gates needs-you and launched failures', () => {
+    expect(shouldNotify('running', 'needs-you', agent(), off)).toBe(false)
+    expect(shouldNotify('running', 'failed', agent(), off)).toBe(false)
+  })
+  it('background-fail toggle gates only Background failures', () => {
+    const bg = agent({ tab: 'Background', kind: 'outside' })
+    expect(shouldNotify('running', 'failed', bg, off)).toBe(false)
+    expect(shouldNotify('running', 'failed', bg, { ...off, notifyBackgroundFail: true })).toBe(true)
+  })
+  it('quiet hours, including wrap past midnight', () => {
+    const q = { quietHours: true, quietFrom: '22:00', quietTo: '07:00' }
+    const at = (h: number, m = 0): Date => new Date(2026, 0, 1, h, m)
+    expect(inQuietHours(q, at(23))).toBe(true)
+    expect(inQuietHours(q, at(6, 59))).toBe(true)
+    expect(inQuietHours(q, at(7))).toBe(false)
+    expect(inQuietHours({ ...q, quietHours: false }, at(23))).toBe(false)
+    expect(inQuietHours({ quietHours: true, quietFrom: '09:00', quietTo: '17:00' }, at(12))).toBe(true)
+  })
 })

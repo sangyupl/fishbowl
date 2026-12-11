@@ -9,7 +9,7 @@ const add = (id: string, extra = {}) => JSON.stringify({ op: 'add', id, text: 'T
 
 function runCli(session: string) {
   const file = join(mkdtempSync(join(tmpdir(), 'aw-todo-')), 'sub', 'owner-todos.jsonl')
-  const out = execFileSync('node', [resolve('bin/todo.mjs'), 'Weigh rocket B'], {
+  const out = execFileSync('node', [resolve('bin/todo.mjs'), 'Sign the form'], {
     env: { ...process.env, FISHBOWL_SESSION: session, FISHBOWL_TODO_FILE: file },
     encoding: 'utf8'
   })
@@ -33,7 +33,7 @@ describe('todo store', () => {
     expect(out.trim()).toBe('to-do added')
     expect(lines).toHaveLength(1)
     const r = JSON.parse(lines[0])
-    expect(r).toMatchObject({ op: 'add', text: 'Weigh rocket B', sessionId: 's1' })
+    expect(r).toMatchObject({ op: 'add', text: 'Sign the form', sessionId: 's1' })
     expect(typeof r.id).toBe('string')
     expect(typeof r.created).toBe('number')
   })

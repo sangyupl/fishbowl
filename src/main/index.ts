@@ -4,8 +4,9 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { randomBytes } from 'node:crypto'
 import { startHookServer, writeEndpoint, removeEndpoint } from './hooks/server'
 import { Launcher } from './pty/launcher'
-import { Registry } from './agents/registry'
-import { loadConfig, watchRootDirs } from './config'
+import { Registry, STALE_MS } from './agents/registry'
+import { loadLayout, saveLayout } from './layout'
+import { loadConfig, saveConfig, globalHooksInstalled, watchRootDirs } from './config'
 import { watchRoots } from './watch/watcher'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -13,8 +14,10 @@ import { Tail } from './transcript/tail'
 import { parseLine } from './transcript/parse'
 import { statusFromHook, EarlyStatus } from './hooks/status'
 import { Channels, type Agent, type AgentEvent, type LaunchOpts, type PlanUpdate, type AgentStatus } from '../shared/types'
+import { routeHook } from './hooks/route'
+import { slimEvent } from '../shared/slim'
 import { extractPlan } from './plan/extract'
-import { shouldNotify, notifyNeedsYou, exitStatus } from './notify'
+import { shouldNotify, notifyNeedsYou, exitStatus, inQuietHours } from './notify'
 import { Delivery } from './todos/delivery'
 import { TODO_FILE, appendRecord, loadTodos } from './todos/store'
 import { classify as classifyPath, type WatchEvent } from './watch/watcher'
@@ -90,7 +93,7 @@ async function startBackend(): Promise<void> {
   const token = randomBytes(32).toString('hex')
   const hooks = await startHookServer(token)
   writeEndpoint(dataDir, hooks.port, token)
-  const config = loadConfig()
+  let config = loadConfig() // watch roots + free-cook profiles are read once (restart to apply); the rest is live
   const registry = new Registry({ freeCookProfiles: config.freeCookProfiles })
   const roots = watchRootDirs(os.homedir(), config)
   const relayPath = is.dev
@@ -112,8 +115,8 @@ async function startBackend(): Promise<void> {
   const checkNotify = (a: Agent): void => {
     const prev = prevStatus.get(a.id)
     prevStatus.set(a.id, a.status)
-    if (win && shouldNotify(prev, a.status, a)) {
-      notifyNeedsYou(a, win, a.status === 'needs-you' ? hookMsg.get(a.id) : undefined)
+    if (win && shouldNotify(prev, a.status, a, config) && !inQuietHours(config, new Date())) {
+      notifyNeedsYou(a, win, a.status === 'needs-you' ? hookMsg.get(a.id) : undefined, config.flashTaskbar)
       hookMsg.delete(a.id)
     }
   }
@@ -134,8 +137,9 @@ async function startBackend(): Promise<void> {
     checkNotify(a)
   })
   registry.on('events', (id: string, evs: AgentEvent[]) => {
-    pendingEvents.set(id, [...(pendingEvents.get(id) ?? []), ...evs].slice(-300))
-    history.set(id, [...(history.get(id) ?? []), ...evs].slice(-300))
+    const slim = evs.map(slimEvent)
+    pendingEvents.set(id, [...(pendingEvents.get(id) ?? []), ...slim].slice(-300))
+    history.set(id, [...(history.get(id) ?? []), ...slim].slice(-300))
     const pe = evs.filter((e) => e.kind === 'tool_use' && (e.name === 'TodoWrite' || e.name.endsWith('work_state_write')))
     if (pe.length) (planEvents.set(id, [...(planEvents.get(id) ?? []), ...pe].slice(-1000)), (planDirty = true))
     const tab = registry.get(id)?.tab
@@ -244,7 +248,7 @@ async function startBackend(): Promise<void> {
           const e = classifyPath(root, rel)
           if (!e) continue
           try {
-            if (Date.now() - (await fs.promises.stat(e.path)).mtimeMs < 15 * 60_000) handle(e)
+            if (Date.now() - (await fs.promises.stat(e.path)).mtimeMs < STALE_MS) handle(e)
           } catch {
             /* vanished */
           }
@@ -255,7 +259,8 @@ async function startBackend(): Promise<void> {
     }
   })()
 
-  hooks.on((h) => {
+  hooks.on((raw) => {
+    const h = routeHook(raw, (id) => launcher.owns(id))
     const s = statusFromHook(h)
     if (!s) return
     if (!launcher.owns(h.sessionId)) return delivery.onHook(h) // watched agent: permission to-dos only; delivery only targets launched
@@ -282,6 +287,21 @@ async function startBackend(): Promise<void> {
   ipcMain.on(Channels.resize, (_e, id: string, c: number, r: number) => launcher.resize(id, c, r))
   ipcMain.on(Channels.tick, (_e, id: string, note?: string) => {
     if (typeof id === 'string') delivery.tick(id, typeof note === 'string' ? note : undefined)
+  })
+
+  ipcMain.handle(Channels.settingsGet, () => ({
+    config,
+    info: {
+      version: app.getVersion(),
+      dataDir,
+      globalHooks: globalHooksInstalled(join(os.homedir(), '.claude', 'settings.json'))
+    }
+  }))
+  ipcMain.handle(Channels.settingsSet, (_e, patch: unknown) => (config = saveConfig(patch)))
+  ipcMain.handle(Channels.layoutGet, () => loadLayout())
+  ipcMain.handle(Channels.layoutSet, (_e, patch: unknown) => saveLayout(patch))
+  ipcMain.handle(Channels.openDataDir, async () => {
+    await shell.openPath(dataDir)
   })
 
   app.on('will-quit', () => {

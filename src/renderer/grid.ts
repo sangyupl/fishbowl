@@ -1,18 +1,37 @@
 import type { Agent, AgentEvent } from '../shared/types'
+import { maxPanes } from './settings'
 import { BACKGROUND, evictable, layoutGrid } from './grid-layout'
 import { feedTerminal, mountTerminal, focusTerminal, disposeTerminal } from './pane-terminal'
 import { appendLog } from './pane-log'
-import { setPlanTab } from './left-column'
+import { setPlanTab, refreshTodos } from './left-column'
+import { icon, type IconName } from './icons'
+import { renderTree, type TreeCtx } from './agent-tree'
+import { age, statusSummary } from './tree-model'
+import { applyGrid } from './splits'
 
 const agents = new Map<string, Agent>()
 const eventBuf = new Map<string, AgentEvent[]>() // history for panes not yet drawn
-const panes = new Map<string, { el: HTMLElement; head: HTMLElement; log?: HTMLElement; launched: boolean }>()
+interface Pane {
+  el: HTMLElement
+  head: HTMLElement
+  log?: HTMLElement
+  launched: boolean
+}
+const panes = new Map<string, Pane>()
 let current = ''
+let focused = '' // pane the tree highlights
+const lostTerm = new Set<string>() // launched agents whose terminal was disposed
+const kept = new Set<string>() // launched agents that exited: pane + terminal stay until the owner moves on
+const exitCode = new Map<string, number>()
+let pinned = '' // agent opened from the tree even though layoutGrid made it a chip
 const $ = (id: string): HTMLElement => document.getElementById(id)!
 
-const btn = (label: string, fn: () => void): HTMLButtonElement => {
+const btn = (label: string, ic: IconName, fn: () => void): HTMLButtonElement => {
   const b = document.createElement('button')
-  b.textContent = label
+  b.className = 'ib'
+  b.title = label
+  b.setAttribute('aria-label', label)
+  b.append(icon(ic))
   b.onclick = fn
   return b
 }
@@ -31,20 +50,22 @@ export function upsertAgents(list: Agent[]): void {
 
 export function addEvents(batch: { id: string; events: AgentEvent[] }[]): void {
   for (const { id, events } of batch) {
+    // history is kept for every agent, so a pane opened later (or after eviction) is not blank
+    const b = eventBuf.get(id) ?? []
+    b.push(...events)
+    eventBuf.set(id, b.slice(-300))
     const p = panes.get(id)
     if (p?.log) appendLog(p.log, events)
-    else {
-      const b = eventBuf.get(id) ?? []
-      b.push(...events)
-      eventBuf.set(id, b.slice(-300))
-    }
   }
 }
 
 export function onPtyExit(id: string, code: number): void {
   const a = agents.get(id)
-  if (a && (a.status === 'running' || a.status === 'idle' || a.status === 'needs-you'))
+  if (a && (a.status === 'running' || a.status === 'idle' || a.status === 'needs-you')) {
+    exitCode.set(id, code)
+    if (panes.has(id)) kept.add(id)
     upsertAgents([{ ...a, status: code === 0 ? 'done' : 'failed' }])
+  }
 }
 
 export const feedPty = feedTerminal
@@ -58,6 +79,7 @@ function showError(msg: string): void {
 }
 
 export async function newAgent(): Promise<void> {
+  kept.clear()
   const tab = current && current !== BACKGROUND ? current : 'home'
   let id: string
   try {
@@ -73,6 +95,20 @@ export async function newAgent(): Promise<void> {
   setTimeout(() => focusTerminal(id), 100)
 }
 
+let empty: HTMLElement | undefined
+function emptyCell(): HTMLElement {
+  if (!empty) {
+    empty = document.createElement('div')
+    empty.className = 'empty'
+    const b = document.createElement('button')
+    b.className = 'ghost'
+    b.append(icon('plus'), 'New agent')
+    b.onclick = () => void newAgent()
+    empty.append(b)
+  }
+  return empty
+}
+
 function tabKeys(): string[] {
   const keys = new Set<string>()
   for (const a of agents.values()) keys.add(a.tab)
@@ -83,63 +119,138 @@ function tabKeys(): string[] {
   return list
 }
 
-function buildPane(a: Agent): { el: HTMLElement; head: HTMLElement; log?: HTMLElement; launched: boolean } {
+function buildPane(a: Agent): Pane {
   const el = document.createElement('div')
   el.className = 'pane'
   const head = document.createElement('div')
   head.className = 'pane-head'
   const body = document.createElement('div')
   el.append(head, body)
+  el.addEventListener('focusin', () => setFocused(a.id))
   const launched = a.kind === 'launched'
   if (launched) {
     body.className = 'pane-term'
-    el.addEventListener('mousedown', () => focusTerminal(a.id))
-    queueMicrotask(() => mountTerminal(a.id, body))
+    el.addEventListener('mousedown', () => (setFocused(a.id), focusTerminal(a.id)))
+    queueMicrotask(() => {
+      mountTerminal(a.id, body)
+      if (lostTerm.delete(a.id)) feedTerminal(a.id, '\x1b[90m(earlier output not kept)\x1b[0m\r\n')
+    })
     return { el, head, launched }
   }
   body.className = 'pane-log'
+  el.addEventListener('mousedown', () => setFocused(a.id))
   const buf = eventBuf.get(a.id)
-  if (buf) appendLog(body, buf), eventBuf.delete(a.id)
+  if (buf) appendLog(body, buf)
   return { el, head, log: body, launched }
 }
 
+function setFocused(id: string): void {
+  if (focused === id) return
+  focused = id
+  drawTree()
+}
+
+function headParts(head: HTMLElement): Record<'dot' | 'name' | 'acts' | 'r', HTMLElement> {
+  if (!head.firstChild) head.append(span('dot', ''), span('name', ''), span('acts', ''), span('r', ''))
+  const [dot, name, acts, r] = Array.from(head.children) as HTMLElement[]
+  return { dot, name, acts, r }
+}
+
+// Updates text in place; the Interrupt/Stop buttons are only rebuilt when the set changes, so keyboard focus survives.
 function fillHead(head: HTMLElement, a: Agent): void {
-  head.replaceChildren()
+  const h = headParts(head)
   const parent = a.parentId ? agents.get(a.parentId) : undefined
-  head.append(span('title', a.title))
-  if (a.model) head.append(span('meta', a.model))
-  if (a.parentId) head.append(span('meta', 'of ' + (parent?.title ?? a.parentId.slice(0, 8))))
-  head.append(span('status s-' + a.status, a.status))
-  head.append(span('meta', a.kind === 'launched' ? 'you can type here' : 'watch only'))
-  if (a.kind === 'launched') {
-    head.append(btn('Interrupt', () => window.wall.interrupt(a.id)), btn('Stop', () => window.wall.stop(a.id)))
-  } else if (parent?.kind === 'launched') {
-    head.append(btn('Stop parent', () => window.wall.stop(parent.id)))
+  const title = a.parentId ? 'Subagent of ' + (parent?.title ?? a.parentId.slice(0, 8)) : ''
+  if (head.title !== title) head.title = title
+  const dot = a.tab === BACKGROUND ? 'var(--faint)' : STATUS_COLOR[a.status]
+  if (h.dot.dataset.c !== dot) ((h.dot.dataset.c = dot), (h.dot.style.background = dot))
+  if (h.name.textContent !== a.title) h.name.textContent = a.title
+  h.name.classList.toggle('m', a.kind !== 'launched')
+  const rc = 'r s-' + a.status
+  if (h.r.className !== rc) h.r.className = rc
+  const code = exitCode.get(a.id)
+  const rt =
+    a.status === 'needs-you' ? 'waiting for you' : a.status === 'failed' && code !== undefined ? `stopped · exit ${code}` : `${a.status} · ${age(Date.now() - a.lastActivity)}`
+  if (h.r.textContent !== rt) h.r.textContent = rt
+  const exited = kept.has(a.id)
+  h.acts.classList.toggle('keep', exited)
+  const dead = a.status === 'done' || a.status === 'failed' // a dead pty never shows Interrupt/Stop
+  const sig = exited ? 'exited' : dead ? '' : a.kind === 'launched' ? 'own' : parent?.kind === 'launched' ? 'parent:' + parent.id : ''
+  if (h.acts.dataset.sig !== sig) {
+    h.acts.dataset.sig = sig
+    h.acts.replaceChildren()
+    if (exited) {
+      const c = document.createElement('button')
+      c.className = 'ghost'
+      c.textContent = 'Close'
+      c.onclick = () => {
+        kept.delete(a.id)
+        if (pinned === a.id) pinned = '' // else render() re-adds the pinned pane
+        render()
+        // the button is gone: keep keyboard focus in a header (or the tree), never in a terminal body
+        ;($('grid').querySelector<HTMLElement>('.pane-head button') ?? $('agent-tree').querySelector<HTMLElement>('button, [tabindex]'))?.focus()
+      }
+      h.acts.append(c)
+    } else if (a.kind === 'launched') h.acts.append(btn('Interrupt', 'interrupt', () => window.wall.interrupt(a.id)), btn('Stop', 'stop', () => window.wall.stop(a.id)))
+    else if (parent?.kind === 'launched') h.acts.append(btn('Stop parent', 'stopParent', () => window.wall.stop(parent.id)))
   }
+}
+
+const STATUS_COLOR: Record<Agent['status'], string> = {
+  running: 'var(--run)', idle: 'var(--faint)', done: 'var(--faint)', 'needs-you': 'var(--accent)', failed: 'var(--fail)'
 }
 
 export function focusAgent(id: string): void {
   const a = agents.get(id)
   if (!a) return
+  for (const k of kept) if (k !== id) kept.delete(k)
   current = a.tab
+  pinned = id
+  focused = id
   render()
   panes.get(id)?.el.scrollIntoView({ block: 'nearest' })
   if (a.kind === 'launched') focusTerminal(id)
 }
 
+function treeCtx(): TreeCtx {
+  return {
+    agents: [...agents.values()],
+    tab: current,
+    focused,
+    onTab: (t) => (kept.clear(), (current = t), (focused = ''), (pinned = ''), render()),
+    onAgent: focusAgent,
+    redraw: drawTree
+  }
+}
+
+function drawTree(): void {
+  const ctx = treeCtx()
+  renderTree($('agent-tree'), ctx)
+  refreshTodos()
+  $('tree-count').textContent = String(agents.size)
+}
+
+export const agentTitle = (id: string): string | undefined => agents.get(id)?.title
+
+// ages in the headers move on without any new agent data
+setInterval(() => {
+  for (const [id, p] of panes) {
+    const a = agents.get(id)
+    if (a) fillHead(p.head, a)
+  }
+}, 30_000)
+
 export function render(): void {
   const keys = tabKeys()
   if (!keys.includes(current)) current = keys[0]
   setPlanTab(current)
-  const tabs = $('tabs')
-  tabs.replaceChildren(
-    ...keys.map((k) => {
-      const b = btn(k, () => ((current = k), render()))
-      b.className = 'tab' + (k === current ? ' active' : '') + (k === BACKGROUND ? ' muted' : '')
-      return b
-    })
-  )
-  const { panes: ids, chips } = layoutGrid([...agents.values()], current)
+  const all = [...agents.values()]
+  $('status').textContent = statusSummary(all)
+  const laid = layoutGrid(all, current, maxPanes(), kept)
+  const ids = laid.panes
+  let chips = laid.chips
+  const pin = agents.get(pinned)
+  if (pin && pin.tab === current && !ids.includes(pinned)) (ids.push(pinned), (chips = chips.filter((c) => c !== pinned)))
   const grid = $('grid')
   const els: HTMLElement[] = []
   for (const id of ids) {
@@ -151,18 +262,26 @@ export function render(): void {
     p.el.classList.toggle('ring', a.status === 'needs-you')
     els.push(p.el)
   }
-  grid.replaceChildren(...els)
+  const plan = applyGrid(els.length)
+  els.forEach((e, i) => (e.style.gridArea = plan.areas[i]))
+  const want = els.length ? els : [emptyCell()]
+  if (want.length !== grid.children.length || want.some((n, i) => grid.children[i] !== n)) grid.replaceChildren(...want) // keeps focus when unchanged
   for (const id of evictable([...agents.values()], [...panes.keys()], ids)) {
     const p = panes.get(id)
     p?.el.remove()
     panes.delete(id)
-    if (p?.launched) disposeTerminal(id)
-    eventBuf.delete(id)
+    if (p?.launched) (disposeTerminal(id), lostTerm.add(id))
+    if (!agents.has(id)) eventBuf.delete(id)
   }
-  $('chips').replaceChildren(
-    ...chips.map((id) => {
-      const a = agents.get(id)!
-      return span('chip s-' + a.status, `${a.title} (${a.status})`)
-    })
-  )
+  const chipKey = chips.map((id) => `${id}|${agents.get(id)!.title}|${agents.get(id)!.status}`).join('\n')
+  if ($('chips').dataset.k !== chipKey) {
+    $('chips').dataset.k = chipKey
+    $('chips').replaceChildren(
+      ...chips.map((id) => {
+        const a = agents.get(id)!
+        return span('chip s-' + a.status, `${a.title} (${a.status})`)
+      })
+    )
+  }
+  drawTree()
 }

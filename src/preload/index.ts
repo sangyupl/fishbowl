@@ -22,7 +22,12 @@ const wall: WallApi = {
   interrupt: (id) => ipcRenderer.send(Channels.interrupt, id),
   stop: (id) => ipcRenderer.send(Channels.stop, id),
   resize: (id, c, r) => ipcRenderer.send(Channels.resize, id, c, r),
-  tick: (id, note) => ipcRenderer.send(Channels.tick, id, note)
+  tick: (id, note) => ipcRenderer.send(Channels.tick, id, note),
+  getSettings: () => ipcRenderer.invoke(Channels.settingsGet),
+  setSettings: (patch) => ipcRenderer.invoke(Channels.settingsSet, patch),
+  openDataDir: () => ipcRenderer.invoke(Channels.openDataDir),
+  getLayout: () => ipcRenderer.invoke(Channels.layoutGet),
+  setLayout: (patch) => ipcRenderer.invoke(Channels.layoutSet, patch)
 }
 
 contextBridge.exposeInMainWorld('wall', wall)

@@ -34,7 +34,7 @@ function setup(agents: Agent[], todos: Todo[]) {
   }
   return { d, writes, records, hook, map }
 }
-const todo = (o: Partial<Todo> = {}): Todo => ({ id: 'a', text: 'Weigh rocket B', created: 1, source: 'claude', sessionId: 's1', ...o })
+const todo = (o: Partial<Todo> = {}): Todo => ({ id: 'a', text: 'Sign the form', created: 1, source: 'claude', sessionId: 's1', ...o })
 
 describe('Delivery', () => {
   it('holds_until_idle', () => {
@@ -43,12 +43,22 @@ describe('Delivery', () => {
     expect(writes).toEqual([])
     expect(d.todos().find((t) => t.id === 'a')!.delivery).toBe('queued')
     hook('Stop', 's1')
-    expect(writes).toEqual([['s1', 'Owner finished: Weigh rocket B. Note: ok EXTRA']])
+    expect(writes).toEqual([['s1', 'Owner finished: Sign the form. Note: ok EXTRA']])
     vi.advanceTimersByTime(200)
     expect(writes[1]).toEqual(['s1', '\r'])
     d.tick('a')
     hook('Stop', 's1')
     expect(writes.length).toBe(2)
+  })
+
+  it('skips_Enter_if_a_prompt_appears_in_the_window', () => {
+    const { d, writes, hook, map } = setup([ag('s1')], [todo()])
+    d.tick('a')
+    hook('Stop', 's1')
+    expect(writes.length).toBe(1)
+    map.get('s1')!.status = 'needs-you'
+    vi.advanceTimersByTime(200)
+    expect(writes.length).toBe(1)
   })
 
   it('never_delivers_on_permission_prompt', () => {
@@ -57,7 +67,7 @@ describe('Delivery', () => {
     hook('Notification', 's1', 'permission_prompt')
     expect(writes).toEqual([])
     hook('Stop', 's1')
-    expect(writes).toEqual([['s1', 'Owner finished: Weigh rocket B.']])
+    expect(writes).toEqual([['s1', 'Owner finished: Sign the form.']])
   })
 
   it('falls_back_to_lead', () => {
@@ -66,8 +76,15 @@ describe('Delivery', () => {
       [todo()]
     )
     d.tick('a')
-    expect(writes).toEqual([['s2', 'Owner finished: Weigh rocket B.']])
+    expect(writes).toEqual([['s2', 'Owner finished: Sign the form.']])
     expect(records.map((r) => r.op)).toEqual(['tick', 'delivery'])
+  })
+
+  it('no_session_not_delivered', () => {
+    const { d, writes, records } = setup([ag('s2', { status: 'idle' })], [todo({ sessionId: undefined })])
+    d.tick('a')
+    expect(writes).toEqual([])
+    expect(records.at(-1)).toMatchObject({ op: 'delivery', result: 'not-delivered' })
   })
 
   it('not_delivered_without_lead', () => {

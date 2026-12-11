@@ -6,7 +6,7 @@ import type { WatchEvent } from '../watch/watcher'
 import { classify } from './classify'
 import { isFreeCookCommand, linkFreeCook } from './link-free-cooks'
 
-const STALE_MS = 10 * 60_000
+export const STALE_MS = 10 * 60_000
 const CANDIDATE_KEEP_MS = 15 * 60_000
 
 type Extra = { firstMeta?: { cwd?: string; entrypoint?: string }; cookLinked?: boolean; titled?: boolean }

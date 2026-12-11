@@ -115,3 +115,13 @@ describe('hook-relay.mjs', () => {
     expect(Date.now() - t).toBeLessThan(3000)
   })
 })
+
+describe('hook server launch header', () => {
+  it('maps x-fishbowl-launch to launchId', async () => {
+    const { s, got } = await start()
+    const b = '{"hook_event_name":"Stop","session_id":"n"}'
+    await post(s.port, b, { 'x-fishbowl-token': 'tok', 'x-fishbowl-launch': 'L' })
+    await post(s.port, b, { 'x-fishbowl-token': 'tok' })
+    expect(got.map((g) => g.launchId)).toEqual(['L', undefined])
+  })
+})

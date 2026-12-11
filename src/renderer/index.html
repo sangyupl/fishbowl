@@ -9,19 +9,28 @@
     />
   </head>
   <body>
-    <aside id="left">
-      <section id="left-plan"></section>
-      <section id="left-todos"></section>
-    </aside>
-    <main id="wall">
-      <header id="topbar">
-        <nav id="tabs"></nav>
-        <span id="error"></span>
-        <button id="new-agent">New agent</button>
-      </header>
-      <div id="grid"></div>
-      <footer id="chips"></footer>
-    </main>
+    <div id="app">
+      <aside id="left">
+        <section id="left-plan" class="sec" hidden></section>
+        <div id="split-plan" class="split h sb"></div>
+        <section id="left-todos" class="sec" hidden></section>
+        <div id="split-todos" class="split h sb"></div>
+        <section id="left-agents" class="sec grow">
+          <div class="sec-h">Agents<span id="tree-count" class="n"></span></div>
+          <div id="agent-tree" class="sec-b"></div>
+        </section>
+        <footer id="left-foot">
+          <button id="new-agent" class="ghost"></button>
+          <button id="settings" class="ib" title="Settings" aria-label="Settings"></button>
+        </footer>
+      </aside>
+      <div id="split-sb" class="split v"></div>
+      <main id="wall">
+        <div id="gridwrap"><div id="grid"></div><div id="splits"></div></div>
+        <footer id="chips"></footer>
+      </main>
+    </div>
+    <footer id="statusbar"><span id="status"></span><span id="error"></span></footer>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

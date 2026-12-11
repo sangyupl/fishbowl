@@ -71,11 +71,7 @@ export class Delivery {
     const live = (a?: Agent): boolean => !!a && !dead.has(a.id) && a.kind === 'launched' && a.status !== 'done' && a.status !== 'failed'
     const own = t.sessionId ? this.d.registry.get(t.sessionId) : undefined
     if (own && live(own)) return own
-    const recent = this.d.registry
-      .all()
-      .filter((a) => live(a))
-      .sort((a, b) => b.lastActivity - a.lastActivity)[0]
-    const tab = own ? own.tab : recent?.tab
+    const tab = own?.tab
     const lead = tab ? this.d.leadOf(tab) : undefined
     return lead && live(lead) ? lead : undefined
   }
@@ -121,7 +117,8 @@ export class Delivery {
         this.d.append({ op: 'delivery', id, result: 'delivered', ts: Date.now() })
         // Enter as its own write so the TUI sees a keypress, not a paste ending in a newline
         setTimeout(() => {
-          if (this.d.owns(a.id)) this.d.write(a.id, '\r')
+          // only while still idle: a permission prompt must never get an Enter
+          if (this.d.owns(a.id) && this.d.registry.get(a.id)?.status === 'idle') this.d.write(a.id, '\r')
         }, 150)
         break
       }

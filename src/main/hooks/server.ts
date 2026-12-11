@@ -7,6 +7,7 @@ export interface HookMsg {
   sessionId: string
   notificationType?: string
   message?: string
+  launchId?: string
 }
 
 const EVENTS = ['Notification', 'Stop', 'UserPromptSubmit', 'SessionStart']
@@ -48,6 +49,8 @@ export function startHookServer(
         }
         if (typeof j.notification_type === 'string') msg.notificationType = j.notification_type
         if (typeof j.message === 'string') msg.message = j.message
+        const l = req.headers['x-fishbowl-launch']
+        if (typeof l === 'string' && l) msg.launchId = l
         for (const cb of cbs) {
           try {
             cb(msg)
