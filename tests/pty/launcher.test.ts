@@ -4,7 +4,7 @@ import { Registry } from '../../src/main/agents/registry'
 
 // Fake "claude": a node script that prints its env + args then exits.
 const script =
-  'console.log("OUT:"+JSON.stringify({p:process.env.AGENT_WALL_PORT,t:process.env.AGENT_WALL_TOKEN,s:process.env.AGENT_WALL_SESSION,a:process.argv.slice(1)}))'
+  'console.log("OUT:"+JSON.stringify({p:process.env.FISHBOWL_PORT,t:process.env.FISHBOWL_TOKEN,s:process.env.FISHBOWL_SESSION,a:process.argv.slice(1)}))'
 
 function make(): { l: Launcher; reg: Registry } {
   const reg = new Registry()

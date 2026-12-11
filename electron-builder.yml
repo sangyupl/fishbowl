@@ -1,5 +1,5 @@
-appId: dev.agentwall.app
-productName: Agent Wall
+appId: dev.fishbowl.app
+productName: Fishbowl
 directories:
   buildResources: build
 files:
@@ -12,7 +12,7 @@ files:
 asarUnpack:
   - resources/**
 win:
-  executableName: agent-wall
+  executableName: fishbowl
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}

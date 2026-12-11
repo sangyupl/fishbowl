@@ -37,6 +37,16 @@ export class Registry extends EventEmitter {
     return [...this.agents.values()]
   }
 
+  // Plan source for a tab: first-seen launched session, else the most recently active non-subagent.
+  leadOf(tab: string): Agent | undefined {
+    if (tab === 'Background') return undefined
+    const inTab = this.all().filter((a) => a.tab === tab && a.kind !== 'subagent' && a.kind !== 'freecook')
+    return (
+      inTab.find((a) => a.kind === 'launched') ??
+      inTab.reduce<Agent | undefined>((b, a) => (!b || a.lastActivity > b.lastActivity ? a : b), undefined)
+    )
+  }
+
   markLaunched(sessionId: string, tab: string): void {
     this.launched.set(sessionId, tab)
     const a = this.agents.get(sessionId)

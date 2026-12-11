@@ -22,7 +22,7 @@ export function startHookServer(
       res.end()
     }
     if (req.method !== 'POST' || req.url !== '/hook') return end(404)
-    if (req.headers['x-agent-wall-token'] !== token) return end(401)
+    if (req.headers['x-fishbowl-token'] !== token) return end(401)
     let size = 0
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => {

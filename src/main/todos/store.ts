@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import type { Todo } from '../../shared/types'
 
 export const TODO_FILE =
-  process.env.AGENT_WALL_TODO_FILE || join(process.env.APPDATA ?? '', 'Agent Wall', 'owner-todos.jsonl')
+  process.env.FISHBOWL_TODO_FILE || join(process.env.APPDATA ?? '', 'Fishbowl', 'owner-todos.jsonl')
 
 export type TodoRecord =
   | { op: 'add'; id: string; text: string; sessionId?: string; created: number }
@@ -26,8 +26,10 @@ export function loadTodos(lines: string[]): Todo[] {
     } catch {
       continue
     }
-    if (!r || typeof r !== 'object') continue
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string') continue
     if (r.op === 'add') {
+      if (typeof r.text !== 'string' || typeof r.created !== 'number' || byId.has(r.id)) continue
+      if (r.sessionId !== undefined && typeof r.sessionId !== 'string') continue
       const t: Todo = { id: r.id, text: r.text, created: r.created, source: 'claude' }
       if (r.sessionId) t.sessionId = r.sessionId
       byId.set(r.id, t)
@@ -35,11 +37,12 @@ export function loadTodos(lines: string[]): Todo[] {
       const t = byId.get(r.id)
       if (t) {
         t.done = true
-        if (r.note) t.note = r.note
+        t.doneAt = typeof r.ts === 'number' ? r.ts : 0
+        if (typeof r.note === 'string' && r.note) t.note = r.note
       }
     } else if (r.op === 'delivery') {
       const t = byId.get(r.id)
-      if (t) t.delivery = r.result
+      if (t && (r.result === 'delivered' || r.result === 'not-delivered')) t.delivery = r.result
     }
   }
   return [...byId.values()]

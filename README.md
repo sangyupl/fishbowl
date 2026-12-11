@@ -1,4 +1,4 @@
-# Agent Wall
+# Fishbowl
 
 A Windows desktop app that shows every Claude Code agent working, side by side. It opens a pane when an agent starts, lets you type into the agents it launched, shows Claude's plan and a to-do list of things Claude needs from you, and notifies you when an agent needs you.
 
@@ -27,7 +27,7 @@ npm test
 
 ## Configuration
 
-Optional file `%APPDATA%\Agent Wall\config.json`:
+Optional file `%APPDATA%\Fishbowl\config.json`:
 
 ```json
 { "freeCookProfiles": ["C:\\Users\\you\\.claude\\profiles\\other-provider"] }
@@ -37,7 +37,7 @@ Optional file `%APPDATA%\Agent Wall\config.json`:
 
 ## Privacy
 
-Everything stays on your machine. No telemetry. Agent Wall never edits your Claude settings.
+Everything stays on your machine. No telemetry. Fishbowl never edits your Claude settings.
 
 Not affiliated with Anthropic.
 

@@ -99,4 +99,45 @@ describe('Registry', () => {
     ])
     expect(r.get('cook-1')).toMatchObject({ tab: 'Background', parentId: undefined })
   })
+  describe('leadOf', () => {
+    const add = (r: Registry, sid: string, ts: number, sub?: string) => {
+      const p = mk(sub ? `proj/${sid}/subagents/${sub}.jsonl` : `proj/${sid}.jsonl`)
+      const e = sub
+        ? { type: 'subagent' as const, path: p, sessionId: sid, agentId: sub }
+        : { type: 'session' as const, path: p, sessionId: sid }
+      r.upsertFromWatch(e, [{ kind: 'meta', cwd: '/x', ts }])
+    }
+    it('launched wins over a more recent outside session', () => {
+      const r = reg()
+      r.markLaunched('L', 'T')
+      r.markLaunched('L2', 'T')
+      add(r, 'O', 500)
+      add(r, 'L', 100)
+      add(r, 'L2', 200)
+      r.setStatus('L', 'running')
+      expect(r.leadOf('T')?.id).toBe('L')
+    })
+    it('falls back to most recently active; ignores subagents and other tabs', () => {
+      const r = reg()
+      add(r, 'A', 100)
+      add(r, 'B', 300)
+      add(r, 'B', 900, 'agent-z')
+      for (const id of ['A', 'B', 'B/agent-z']) r.get(id)!.tab = 'T'
+      add(r, 'C', 999)
+      r.get('C')!.tab = 'U'
+      expect(r.leadOf('T')?.id).toBe('B')
+    })
+    it('fallback skips free cooks', () => {
+      const r = reg()
+      add(r, 'A', 100)
+      add(r, 'F', 900)
+      r.get('A')!.tab = 'T'
+      r.get('F')!.tab = 'T'
+      r.get('F')!.kind = 'freecook'
+      expect(r.leadOf('T')?.id).toBe('A')
+    })
+    it('undefined when empty', () => {
+      expect(reg().leadOf('T')).toBeUndefined()
+    })
+  })
 })

@@ -24,13 +24,13 @@ describe('hook server', () => {
     const { s, got } = await start()
     const b = JSON.stringify({ hook_event_name: 'Stop', session_id: 's1' })
     expect((await post(s.port, b)).status).toBe(401)
-    expect((await post(s.port, b, { 'x-agent-wall-token': 'nope' })).status).toBe(401)
+    expect((await post(s.port, b, { 'x-fishbowl-token': 'nope' })).status).toBe(401)
     expect(got).toEqual([])
   })
 
   it('accepts_good_token and maps snake_case', async () => {
     const { s, got } = await start()
-    const h = { 'x-agent-wall-token': 'tok' }
+    const h = { 'x-fishbowl-token': 'tok' }
     expect((await post(s.port, '{"hook_event_name":"Stop","session_id":"s1"}', h)).status).toBe(200)
     await post(
       s.port,
@@ -48,13 +48,13 @@ describe('hook server', () => {
     s.on(() => {
       throw new Error('boom')
     })
-    const r = await post(s.port, '{"hook_event_name":"Stop","session_id":"s"}', { 'x-agent-wall-token': 'tok' })
+    const r = await post(s.port, '{"hook_event_name":"Stop","session_id":"s"}', { 'x-fishbowl-token': 'tok' })
     expect(r.status).toBe(200)
   })
 
   it('ignores unknown events, 400 on bad json, 413 on huge body', async () => {
     const { s, got } = await start()
-    const h = { 'x-agent-wall-token': 'tok' }
+    const h = { 'x-fishbowl-token': 'tok' }
     expect((await post(s.port, '{"hook_event_name":"PreToolUse","session_id":"s"}', h)).status).toBe(200)
     expect((await post(s.port, 'not json', h)).status).toBe(400)
     expect(got).toEqual([])
@@ -89,7 +89,7 @@ describe('hook-relay.mjs', () => {
   const run = (env: Record<string, string>): Promise<{ status: number | null; out: string }> =>
     new Promise((resolve) => {
       const c = spawn(process.execPath, [relay], {
-        env: { ...process.env, AGENT_WALL_PORT: '', AGENT_WALL_TOKEN: '', ...env }
+        env: { ...process.env, FISHBOWL_PORT: '', FISHBOWL_TOKEN: '', ...env }
       })
       let out = ''
       c.stdout.on('data', (d) => (out += d))
@@ -99,7 +99,7 @@ describe('hook-relay.mjs', () => {
 
   it('posts via env', async () => {
     const { s, got } = await start('t2')
-    const r = await run({ AGENT_WALL_PORT: String(s.port), AGENT_WALL_TOKEN: 't2' })
+    const r = await run({ FISHBOWL_PORT: String(s.port), FISHBOWL_TOKEN: 't2' })
     expect(r.status).toBe(0)
     expect(r.out).toBe('')
     expect(got).toEqual([{ event: 'Stop', sessionId: 'r1' }])
@@ -109,7 +109,7 @@ describe('hook-relay.mjs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'aw-relay-'))
     mkdirSync(dir, { recursive: true })
     const t = Date.now()
-    const r = await run({ AGENT_WALL_DIR: dir })
+    const r = await run({ FISHBOWL_DIR: dir })
     expect(r.status).toBe(0)
     expect(r.out).toBe('')
     expect(Date.now() - t).toBeLessThan(3000)

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { shouldNotify } from '../src/main/notify'
+import { shouldNotify, exitStatus } from '../src/main/notify'
 import type { Agent } from '../src/shared/types'
 
 const agent = (o: Partial<Agent> = {}): Agent => ({
@@ -38,4 +38,10 @@ describe('shouldNotify', () => {
     for (const kind of ['outside', 'subagent', 'freecook'] as const)
       expect(shouldNotify('running', 'failed', agent({ kind }))).toBe(false)
   })
+})
+
+describe('exitStatus', () => {
+  it('user-stopped -> done even with non-zero code', () => expect(exitStatus(1, true)).toBe('done'))
+  it('code 0 -> done', () => expect(exitStatus(0, false)).toBe('done'))
+  it('else failed', () => expect(exitStatus(1, false)).toBe('failed'))
 })

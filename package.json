@@ -1,12 +1,12 @@
 {
-  "name": "agent-wall",
-  "productName": "Agent Wall",
+  "name": "fishbowl",
+  "productName": "Fishbowl",
   "version": "1.0.0",
   "description": "Watch and steer many Claude Code agents side by side on Windows",
   "main": "./out/main/index.js",
-  "author": "Agent Wall contributors",
+  "author": "Fishbowl contributors",
   "license": "MIT",
-  "homepage": "https://github.com/sangyupl/agent-wall",
+  "homepage": "https://github.com/sangyupl/fishbowl",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",

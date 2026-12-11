@@ -40,9 +40,9 @@ export class Launcher extends EventEmitter {
         cwd: opts.cwd,
         env: {
           ...process.env,
-          AGENT_WALL_PORT: String(this.o.port),
-          AGENT_WALL_TOKEN: this.o.token,
-          AGENT_WALL_SESSION: sessionId
+          FISHBOWL_PORT: String(this.o.port),
+          FISHBOWL_TOKEN: this.o.token,
+          FISHBOWL_SESSION: sessionId
         } as Record<string, string>
       }
     )
@@ -56,14 +56,23 @@ export class Launcher extends EventEmitter {
     return { sessionId }
   }
 
-  write(sessionId: string, data: string): void {
-    this.ptys.get(sessionId)?.write(data)
+  write(sessionId: string, data: string): boolean {
+    const p = this.ptys.get(sessionId)
+    if (!p) return false
+    p.write(data)
+    return true
   }
   interrupt(sessionId: string): void {
     this.write(sessionId, '\x1b')
   }
   stop(sessionId: string): void {
     this.ptys.get(sessionId)?.kill()
+  }
+  owns(sessionId: string): boolean {
+    return this.ptys.has(sessionId)
+  }
+  stopAll(): void {
+    for (const p of [...this.ptys.values()]) p.kill()
   }
   resize(sessionId: string, cols: number, rows: number): void {
     this.ptys.get(sessionId)?.resize(cols, rows)

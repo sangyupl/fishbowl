@@ -10,7 +10,7 @@ const add = (id: string, extra = {}) => JSON.stringify({ op: 'add', id, text: 'T
 function runCli(session: string) {
   const file = join(mkdtempSync(join(tmpdir(), 'aw-todo-')), 'sub', 'owner-todos.jsonl')
   const out = execFileSync('node', [resolve('bin/todo.mjs'), 'Weigh rocket B'], {
-    env: { ...process.env, AGENT_WALL_SESSION: session, AGENT_WALL_TODO_FILE: file },
+    env: { ...process.env, FISHBOWL_SESSION: session, FISHBOWL_TODO_FILE: file },
     encoding: 'utf8'
   })
   return { out, lines: readFileSync(file, 'utf8').split('\n').filter(Boolean) }
@@ -20,11 +20,11 @@ describe('todo store', () => {
   it('fold_records', () => {
     const todos = loadTodos([
       add('a', { sessionId: 's1' }),
-      JSON.stringify({ op: 'tick', id: 'a', note: 'done it', ts: 2 }),
+      JSON.stringify({ op: 'tick', id: 'a', note: 'done it', doneAt: 2, ts: 2 }),
       JSON.stringify({ op: 'delivery', id: 'a', result: 'delivered', ts: 3 })
     ])
     expect(todos).toEqual([
-      { id: 'a', text: 'T a', sessionId: 's1', created: 1, source: 'claude', done: true, note: 'done it', delivery: 'delivered' }
+      { id: 'a', text: 'T a', sessionId: 's1', created: 1, source: 'claude', done: true, note: 'done it', doneAt: 2, delivery: 'delivered' }
     ])
   })
 
@@ -56,5 +56,15 @@ describe('todo store', () => {
     ])
     expect(todos).toHaveLength(1)
     expect(todos[0].done).toBeUndefined()
+  })
+  it('rejects_forged_and_duplicate_adds', () => {
+    const out = loadTodos([
+      add('x'),
+      JSON.stringify({ op: 'add', id: 'bad', text: { a: 1 }, created: 1 }),
+      JSON.stringify({ op: 'tick', id: 'x', ts: 5 }),
+      add('x', { text: 'again' })
+    ])
+    expect(out.map((t) => t.id)).toEqual(['x'])
+    expect(out[0]).toMatchObject({ done: true, doneAt: 5, text: 'T x' })
   })
 })
